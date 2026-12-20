@@ -4,15 +4,25 @@ Self-Supervised Pilot-Free Neural Demapping with 5G NR LDPC for High-Order Modul
 
 from .models import ResCNNDemapper
 from .ofdm_fec_chain import OFDMFECPipeline
-from .channel_models import WirelessChannel
+from .channel_models import (
+    AWGNChannel,
+    RayleighFadingChannel,
+    ThreeGPPTDLChannel,
+    DynamicChannelScheduler,
+)
 from .adaptation import OnlineSelfSupervisedAdaptation, ExperienceReplayBuffer
-from .baselines import ConventionalBaselines
+from .baselines import ExactLogMapAWGN, LSLMMSEBaseline, PerfectCSIMMSE
 
 __all__ = [
     "ResCNNDemapper",
     "OFDMFECPipeline",
-    "WirelessChannel",
+    "AWGNChannel",
+    "RayleighFadingChannel",
+    "ThreeGPPTDLChannel",
+    "DynamicChannelScheduler",
     "OnlineSelfSupervisedAdaptation",
     "ExperienceReplayBuffer",
-    "ConventionalBaselines",
+    "ExactLogMapAWGN",
+    "LSLMMSEBaseline",
+    "PerfectCSIMMSE",
 ]

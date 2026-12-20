@@ -1,0 +1,3 @@
+slot,raw_ber,post_fec_ber,buffer_size,admission_rate,pseudo_label_acc,gradient_steps
+30,0.08153,0.00000,26,0.8667,1.00000,1
+60,0.08097,0.00000,50,0.8333,1.00000,3

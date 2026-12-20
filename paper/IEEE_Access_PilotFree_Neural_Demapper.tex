@@ -259,11 +259,14 @@ sufficient to lift the ambiguity without reverting to full DMRS coverage.
 \subsection{ResCNN Architecture}
 
 The demapper $f_{\theta}(\cdot)$ ingests the complex grid
-$\mathbf{Y}\in\mathbb{C}^{N_f\times N_s}$ as a two-channel real tensor
-$\tilde{\mathbf{Y}}\in\mathbb{R}^{2\times N_f\times N_s}$ and processes it through
-three stages:
+$\mathbf{Y}\in\mathbb{C}^{N_f\times N_s}$ as a four-channel real tensor
+$\tilde{\mathbf{Y}}\in\mathbb{R}^{4\times N_f\times N_s}$ comprising the
+real and imaginary components of the received grid alongside a two-channel
+relative anchor-deviation map $\mathbf{h}_{\mathrm{rel}}$ ($\mathbf{0}$ in
+pilot-free AWGN; bilinearly interpolated anchor deviations under the
+1.79\% sparse phase-anchor fading mode) and processes it through three stages:
 \begin{enumerate}
-  \item \textbf{Input projection:} A $3\!\times\!3$ convolution maps the 2-channel input
+  \item \textbf{Input projection:} A $3\!\times\!3$ convolution maps the 4-channel input
     to $H$ feature maps ($H\!=\!48$ for 16-QAM; $H\!=\!64$ for 64-QAM) followed by
     Group Normalisation and GELU:
     $\mathbf{Z}_0 = \mathrm{GELU}(\mathrm{GN}(\mathrm{Conv}_{3\times3}(\tilde{\mathbf{Y}})))$.
@@ -292,8 +295,9 @@ external feedback.
 \REQUIRE Incoming grids $\{\mathbf{Y}_t\}$, LDPC matrix $\mathbf{H}_{\text{LDPC}}$,
          replay buffer $\mathcal{B}$, demapper $f_\theta$, rate $\eta$.
 \STATE \textbf{Init:} Load pretrained checkpoint $\theta_0$ (supervised on
-  synthetic OFDM data, $E_b/N_0\in[8,18]$~dB). Online updates adapt $\theta$
-  during operation without ground-truth labels.
+  independent AWGN and quasi-static 0~Hz flat Rayleigh slots over
+  $E_b/N_0\in[0,20]$~dB). Online updates adapt $\theta$ during operation on
+  unseen channels without ground-truth labels.
 \FOR{each incoming slot $t=1,2,\ldots$}
   \STATE $\hat{\bm{\Lambda}}_t = f_\theta(\mathbf{Y}_t)$
   \STATE $\hat{\mathbf{c}}_{\text{raw}} = \tfrac{1}{2}(1+\operatorname{sgn}(\hat{\bm{\Lambda}}_t))$
@@ -405,11 +409,120 @@ Anchor Overhead       & 14.29\% & ---     & \textbf{2.10\%}  & $-85.3\%$ \\
 
 Fig.~\ref{fig:master_results}(c) confirms the effect of rotational ambiguity.
 Without any phase reference, blind demapping stalls at $\mathrm{BER}\approx0.50$
-regardless of SNR. Inserting just four known pilot symbols per slot resolves the
-quadrant offset and restores error-free decoding from 10.0~dB. By contrast, the
-3GPP baseline needs 24.0~dB under identical block-fading conditions, a gap of
-14.0~dB that predominantly reflects the DMRS energy and resource penalty rather
-than a fundamental receiver architecture advantage.
+regardless of SNR. Inserting sparse known anchor symbols per slot ($1.79\%$
+overhead, bounded within $2.1\%$) resolves the quadrant offset and restores
+error-free decoding from 10.0~dB. By contrast, the 3GPP baseline needs 24.0~dB
+under identical block-fading conditions, a gap of 14.0~dB that predominantly
+reflects the DMRS energy and resource penalty rather than a fundamental receiver
+architecture advantage.
+
+\subsection{Online Adaptation Over Unseen 3GPP TDL Channels}
+
+To test generalisation strictly beyond the offline pretraining distribution
+(AWGN and 0~Hz flat block Rayleigh over $[0,20]$~dB), we evaluate online
+adaptation using independent channel and bit realisations on standard
+frequency-selective, time-varying 3GPP~TR~38.901 TDL channels at 16.0~dB
+(16-QAM). Fig.~\ref{fig:tdl_tracking} shows the moving-average pre-FEC BER
+evolution, pseudo-label acceptance rate, and cumulative weight updates across
+sudden transitions from AWGN (slots~1--250) to TDL-A (100~ns delay spread,
+3~m/s, slots~251--800) and then to TDL-C (300~ns delay spread, 15~m/s,
+slots~801--1500), with transition metrics summarised in Table~\ref{tab:tdl_metrics}.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.92\textwidth]{fig_dynamic_tdl_tracking.png}
+\caption{Online moving-average pre-FEC BER evolution, pseudo-label acceptance rate,
+  and cumulative weight updates across sudden transitions from AWGN to unseen
+  3GPP TDL-A and 3GPP TDL-C channels (16-QAM, SNR $=16$~dB).}
+\label{fig:tdl_tracking}
+\end{figure*}
+
+\begin{table}[!t]
+\caption{Dynamic 3GPP TDL Transition Metrics (16-QAM, SNR $=16$~dB)}
+\label{tab:tdl_metrics}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{lcc}
+\toprule
+\textbf{Metric} & \textbf{AWGN $\rightarrow$ TDL-A} & \textbf{TDL-A $\rightarrow$ TDL-C} \\
+\midrule
+Fixed ResCNN BER (raw / post-FEC)    & 0.0679 / 0.0383 & 0.1665 / 0.1563 \\
+Transition Peak Pre-FEC BER          & 0.0831          & 0.0947          \\
+Adapted Steady BER (raw / post-FEC)  & \textbf{0.0326 / 0.0143} & \textbf{0.0558 / 0.0193} \\
+Recovery Horizon (slots)             & 333             & 87              \\
+Weight Updates (recovery / phase)    & 36 / 61         & 9 / 75          \\
+Accept Rate (transition / steady)    & 86.2\% / 94.0\% & 78.2\% / 84.5\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Right after transitioning to TDL-C, the frozen pretrained ResCNN suffers severe
+degradation (0.1665 raw BER, 0.1563 post-FEC BER) because it was never exposed
+to frequency selectivity or Doppler drift during pretraining. Using only
+syndrome-verified pseudo-labels, the adaptive receiver reduces raw BER to
+0.0558 and post-FEC BER by $8.1\times$ down to 0.0193, recovering within
+87~slots (9~gradient updates) after the TDL-C onset.
+
+\subsection{Four-Way Ablation and Threshold Sensitivity}
+
+To isolate the contributions of online adaptation and experience replay, we
+evaluate four configurations from the identical pretrained checkpoint over
+480~slots on unseen TDL-C (15~m/s, 16~dB): Fixed ResCNN, Self-Supervised
+ResCNN without replay, Proposed Self-Supervised ResCNN with replay, and a
+Supervised upper bound. As shown in Fig.~\ref{fig:ablation_tdl}, both adaptive
+self-supervised variants sharply outperform the Fixed model (0.1699 raw /
+0.1587 post-FEC BER): by slot~480, Self-Supervised without replay reaches
+0.0988 raw / 0.0631 post-FEC BER (33~updates) and Proposed with replay reaches
+0.1037 raw / 0.0692 post-FEC BER (31~updates), compared with 0.0584 / 0.0175
+for the Supervised reference. Comparing Fixed against No-Replay confirms that
+online gradient adaptation accounts for the primary BER improvement, whereas
+uniform FIFO replay introduces modest buffer inertia right after sudden shifts
+while retaining earlier operating points.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.98\columnwidth]{fig_ablation_tdl.png}
+\caption{Four-way ablation on unseen 3GPP TDL-C (15~m/s, SNR $=16$~dB),
+  isolating the impact of online self-supervision and experience replay.}
+\label{fig:ablation_tdl}
+\end{figure}
+
+Finally, Fig.~\ref{fig:thresh_sweep} and Table~\ref{tab:thresh_sweep} examine
+disagreement thresholds $\varepsilon_{\text{thresh}}\in\{0.10, 0.12, 0.20, 0.30\}$
+on TDL-C at 14.0~dB over 400~slots. A strict gate ($\varepsilon=0.10$) drops
+acceptance to 23.25\% (only 10~updates) and leaves post-FEC BER elevated at
+0.1289, whereas $\varepsilon=0.12$ achieves the highest acceptance (43.50\%,
+20~updates) and lowest post-FEC BER (0.1044) with 100\% pseudo-label block
+purity, making it a balanced choice over more permissive thresholds
+($0.20$--$0.30$).
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.98\columnwidth]{fig_threshold_sweep.png}
+\caption{Effect of disagreement threshold $\varepsilon_{\text{thresh}}\in
+  \{0.10, 0.12, 0.20, 0.30\}$ on acceptance rate, purity, and adapted BER
+  (TDL-C, 15~m/s, SNR $=14$~dB).}
+\label{fig:thresh_sweep}
+\end{figure}
+
+\begin{table}[!t]
+\caption{Disagreement Threshold Sweep on TDL-C (16-QAM, SNR $=14$~dB)}
+\label{tab:thresh_sweep}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{cccccc}
+\toprule
+$\varepsilon_{\text{thresh}}$ & \textbf{Accept} & \textbf{Purity} & \textbf{Updates} & \textbf{Raw BER} & \textbf{Post BER} \\
+\midrule
+0.10 & 23.25\% & 100\% & 10 & 0.1558 & 0.1289 \\
+\textbf{0.12} & \textbf{43.50\%} & \textbf{100\%} & \textbf{20} & \textbf{0.1473} & \textbf{0.1044} \\
+0.20 & 38.50\% & 100\% & 18 & 0.1490 & 0.1160 \\
+0.30 & 41.75\% & 100\% & 19 & 0.1454 & 0.1048 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \subsection{Throughput and Complexity}
 

@@ -67,6 +67,7 @@ venv.bak/
 # Large Model Checkpoints (optional, keep small reference checkpoints)
 checkpoints/*.pt
 !checkpoints/pretrained_demapper.pt
+!checkpoints/pretrained_demapper_16qam.pt
 
 # Log files
 *.log

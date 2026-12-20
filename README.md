@@ -23,11 +23,12 @@ Self-Supervised-Pilot-Free-Neural-Demapping/
 │   └── __init__.py
 │
 ├── experiments/
-│   ├── 01_pretrain_demapper.py         # Supervised pretraining on synthetic OFDM data
+│   ├── 01_pretrain_demapper.py         # Supervised pretraining (AWGN + 0 Hz flat Rayleigh)
 │   ├── 02_online_adaptation.py         # Main online self-supervised adaptation experiment
-│   ├── 03_ablation_study.py            # 3-way ablation: Fixed vs. Self-sup. vs. Supervised
-│   ├── 04_dynamic_channel_tracking.py  # BER recovery after sudden channel transition
-│   └── 05_evaluate_baselines.py        # Full BER curves vs. all conventional baselines
+│   ├── 03_ablation_study.py            # 4-way ablation: Fixed / No-Replay / Replay / Supervised
+│   ├── 04_dynamic_channel_tracking.py  # BER evolution & metrics over 3GPP TDL transitions
+│   ├── 05_evaluate_baselines.py        # Full BER curves vs. all conventional baselines
+│   └── 06_threshold_sweep.py           # Disagreement threshold sensitivity (0.10 to 0.30)
 │
 ├── checkpoints/
 │   └── pretrained_demapper_16qam.pt    # Pretrained 16-QAM ResCNN checkpoint
@@ -142,29 +143,36 @@ python experiments/02_online_adaptation.py --mod 16 --snr_db 10 --channel awgn
 python experiments/02_online_adaptation.py --mod 64 --snr_db 12 --channel rayleigh
 ```
 
-### Step 3 — Ablation Study (Table II in paper)
+### Step 3 — Four-Way Ablation Study
 
-Compares: **Fixed ResCNN** vs. **Self-Supervised (Proposed)** vs. **Supervised Upper Bound**.  
-All three configs start from the **same pretrained checkpoint**.
-
-```bash
-python experiments/03_ablation_study.py --mod 16 --snr_db 10 --channel awgn
-```
-
-### Step 4 — Dynamic Channel Tracking (Figure 4 in paper)
-
-Demonstrates BER recovery after sudden channel transition:
-`AWGN (slots 0–1999)` → `Rayleigh (slots 2000–2999)` → `Rayleigh + 120 Hz Doppler (slots 3000–4999)`
+Compares **Fixed ResCNN**, **Self-Supervised without Replay**, **Self-Supervised + Replay (Proposed)**, and **Supervised Upper Bound** starting from the identical pretrained checkpoint on unseen 3GPP TDL-C:
 
 ```bash
-python experiments/04_dynamic_channel_tracking.py --mod 16
+python experiments/03_ablation_study.py --mod 16 --snr_db 16.0 --tdl_model C --speed_ms 15.0
 ```
 
-### Step 5 — Full BER Curves vs. All Baselines (Figure 2 in paper)
+### Step 4 — Dynamic 3GPP TDL Channel Tracking
+
+Demonstrates BER evolution, recovery slot count, transition acceptance rate, and weight updates across:
+`AWGN (slots 0–249)` -> `3GPP TDL-A (100 ns, 3 m/s)` -> `3GPP TDL-C (300 ns, 15 m/s)`
+
+```bash
+python experiments/04_dynamic_channel_tracking.py --mod 16 --snr_db 16.0
+```
+
+### Step 5 — Full BER Curves vs. All Baselines
 
 ```bash
 python experiments/05_evaluate_baselines.py --mod 16 --channel awgn
 python experiments/05_evaluate_baselines.py --mod 64 --channel rayleigh
+```
+
+### Step 6 — Disagreement Threshold Sweep
+
+Compares `epsilon_thresh` in `{0.10, 0.12, 0.20, 0.30}` on unseen 3GPP TDL-C:
+
+```bash
+python experiments/06_threshold_sweep.py --mod 16 --snr_db 14.0
 ```
 
 > **Baseline Comparison Note:** The `exact_logmap` column represents the theoretical optimal receiver (perfect CSI + exact Log-MAP LLR). The proposed neural receiver is compared against `ls_lmmse` (practical 3GPP LS-estimated pilot-aided receiver). The ~2 dB gain over `ls_lmmse` is due to pilot resource savings and avoidance of LS estimation error — **not** a gain over the information-theoretic bound.
