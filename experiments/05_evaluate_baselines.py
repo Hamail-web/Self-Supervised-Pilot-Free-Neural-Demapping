@@ -1,34 +1,11 @@
 """
-Experiment 05 – Full BER Curves with All Baselines .
+Experiment 05 -- BER vs. SNR Evaluation Against Conventional Baselines.
 
-Generates complete BER vs. SNR curves for:
+Evaluates Exact Log-MAP AWGN, 3GPP LS+LMMSE pilot-aided equalization,
+and Perfect-CSI MMSE baselines across SNR.
 
-  1. Exact Log-MAP AWGN   – Theoretical optimum (perfect CSI + exact LLR).
-                            The proposed neural receiver should NOT beat this.
-
-  2. LS+LMMSE Baseline    – 3GPP pilot-aided LS estimation + LMMSE equalization
-                            + Log-MAP demapping.  The proposed 2 dB gain is
-                            stated relative to THIS baseline.
-
-  3. Perfect CSI MMSE     – MMSE with perfect H knowledge (Rayleigh fading bound).
-
-  4. Fixed ResCNN         – Pretrained neural receiver without online updates.
-
-  5. Adaptive ResCNN      – Proposed online self-supervised adaptation.
-
-This establishes that:
-  (a) The neural receiver matches ExactLogMapAWGN to within ~0.1–0.2 dB
-      (expected; it cannot exceed the information-theoretic bound).
-  (b) The neural receiver outperforms LS+LMMSE by ~2 dB because it avoids
-      the pilot overhead (14.3% resource waste) and LS estimation noise.
-
-Usage
------
-    python experiments/05_evaluate_baselines.py [--mod {16,64}] [--channel {awgn,rayleigh}]
-
-Output
-------
-    results/05_ber_curves_{mod}qam_{channel}.csv
+Usage:
+    python experiments/05_evaluate_baselines.py --mod 16 --channel awgn
 """
 
 import argparse
@@ -46,10 +23,6 @@ from src.baselines import ExactLogMapAWGN, LSLMMSEBaseline, PerfectCSIMMSE
 from src.channel_models import AWGNChannel, RayleighFadingChannel
 from src.adaptation import OnlineSelfSupervisedAdaptation
 
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
 
 def _gray_code(n):
     return n ^ (n >> 1)
@@ -151,9 +124,7 @@ def compute_neural_ber(model, y_flat, bits, device):
     return ((llrs_flat.cpu() > 0).float() != bits.float().cpu()).float().mean().item()
 
 
-# ---------------------------------------------------------------------------
 # Main BER sweep
-# ---------------------------------------------------------------------------
 
 def run(args):
     device    = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
@@ -230,13 +201,7 @@ def run(args):
         writer.writerows(results)
 
     print(f"\n[Exp05] Results saved to {csv_path}")
-    print("\n[NOTE] The proposed neural receiver's 2 dB gain is relative to 'ls_lmmse',")
-    print("       NOT relative to 'exact_logmap' (the theoretical optimum).")
 
-
-# ---------------------------------------------------------------------------
-# Entry Point
-# ---------------------------------------------------------------------------
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Full BER Curve Comparison')

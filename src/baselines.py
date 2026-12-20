@@ -1,27 +1,10 @@
 """
-Conventional Receiver Baselines for Fair Comparison.
+Conventional Receiver Baselines for OFDM Evaluation.
 
-  "In AWGN with known H and sigma^2, a conventional soft demapper can compute
-   exact bit LLRs. These provide the optimal bitwise soft metrics. Therefore a
-   neural demapper should not systematically outperform this ideal reference."
-
-Three baselines are implemented:
-
-  1. ExactLogMapAWGN   – Perfect CSI + exact Log-MAP LLR (theoretical optimum
-                         for AWGN; the neural receiver should NOT beat this).
-
-  2. LSLMMSEBaseline   – 3GPP LS channel estimation on pilots → LMMSE equalization
-                         → Log-MAP demapping (practical / fair comparison target).
-                         The proposed 2 dB gain is stated relative to THIS baseline.
-
-  3. PerfectCSIMMSE    – MMSE equalization with perfect H knowledge for Rayleigh
-                         fading (upper-bound reference for fading experiments).
-
-Design note
------------
-All baselines accept and return plain PyTorch tensors and do NOT require Sionna
-to be installed.  The constellation Gray-coding convention matches the
-Gray-coded QAM used in the ResCNN training data.
+Implements three reference receivers in pure PyTorch:
+  1. ExactLogMapAWGN  - Ideal Log-MAP bit LLR computation for AWGN with known variance.
+  2. LSLMMSEBaseline  - 3GPP pilot-aided LS channel estimation + LMMSE equalization + Log-MAP.
+  3. PerfectCSIMMSE   - MMSE equalization + Log-MAP with known channel H for fading bounds.
 """
 
 import math
@@ -30,54 +13,31 @@ from typing import Optional
 import torch
 
 
-# ---------------------------------------------------------------------------
-# Gray-coded QAM bit-to-symbol mapping helpers
-# ---------------------------------------------------------------------------
-
 def _gray_code(n: int) -> int:
-    """Convert natural binary n to Gray code integer."""
     return n ^ (n >> 1)
 
 
 def _build_qam_constellation(bits_per_symbol: int) -> torch.Tensor:
-    """
-    Build a Gray-coded square QAM constellation (normalized to unit average power).
-
-    Parameters
-    ----------
-    bits_per_symbol : 2 (QPSK), 4 (16-QAM), 6 (64-QAM), 8 (256-QAM).
-
-    Returns
-    -------
-    symbols : Complex64 tensor [2^M] with M = bits_per_symbol.
-    """
-    M   = bits_per_symbol
+    """Build Gray-coded square QAM constellation normalized to unit average power."""
+    M = bits_per_symbol
     num = 2 ** M
-    side = int(math.isqrt(num))  # sqrt of constellation size
-    # Build 1-D PAM levels: -(sqrt(num)-1), ..., -1, 1, ..., (sqrt(num)-1)
+    side = int(math.isqrt(num))
     pam_levels = torch.arange(side, dtype=torch.float32) * 2 - (side - 1)
 
-    # Map Gray-coded index to PAM level
     gray_pam = torch.zeros(side)
     for i in range(side):
         gray_pam[_gray_code(i)] = pam_levels[i]
 
-    # Outer product: Real × Imaginary
-    real_part = gray_pam.repeat(side)        # [num]
-    imag_part = gray_pam.repeat_interleave(side)  # [num]
-    symbols   = torch.complex(real_part, imag_part)
+    real_part = gray_pam.repeat(side)
+    imag_part = gray_pam.repeat_interleave(side)
+    symbols = torch.complex(real_part, imag_part)
 
-    # Normalize to unit average power
     avg_power = (symbols.abs() ** 2).mean()
-    symbols   = symbols / avg_power.sqrt()
-    return symbols
+    return symbols / avg_power.sqrt()
 
-
-# ---------------------------------------------------------------------------
-# 1. Exact Log-MAP AWGN Baseline (theoretical optimum)
-# ---------------------------------------------------------------------------
 
 class ExactLogMapAWGN:
+    """Exact Log-MAP bit LLR demapper for AWGN channels."""
     """
     Optimal Log-MAP bit LLR computation for AWGN with perfect CSI.
 
@@ -112,7 +72,6 @@ class ExactLogMapAWGN:
             point_bits.append(bits)
         self.point_bits = torch.tensor(point_bits, dtype=torch.float32)  # [2^M, M]
 
-    # ------------------------------------------------------------------
     @torch.no_grad()
     def compute_llrs(
         self,
@@ -157,7 +116,6 @@ class ExactLogMapAWGN:
         llrs = llrs_flat.view(batch, N * self.M)
         return llrs
 
-    # ------------------------------------------------------------------
     @torch.no_grad()
     def ber(
         self,
@@ -171,9 +129,7 @@ class ExactLogMapAWGN:
         return (decisions != true_bits.float()).float().mean().item()
 
 
-# ---------------------------------------------------------------------------
 # 2. LS + LMMSE Baseline (3GPP practical reference)
-# ---------------------------------------------------------------------------
 
 class LSLMMSEBaseline:
     """
@@ -181,10 +137,6 @@ class LSLMMSEBaseline:
       1. Least-Squares (LS) channel estimation using pilot subcarriers.
       2. LMMSE equalization of data subcarriers.
       3. Exact Log-MAP LLR demapping.
-
-    This is the *fair practical comparison* target.  The proposed neural
-    receiver's 2 dB gain is stated relative to this baseline — NOT relative
-    to the ExactLogMapAWGN bound.
 
     Parameters
     ----------
@@ -209,7 +161,6 @@ class LSLMMSEBaseline:
         self.snr_prior_db = snr_prior_db
         self._logmap      = ExactLogMapAWGN(bits_per_symbol)
 
-    # ------------------------------------------------------------------
     @torch.no_grad()
     def compute_llrs(
         self,
@@ -261,7 +212,6 @@ class LSLMMSEBaseline:
         llrs = self._logmap.compute_llrs(equalized, eff_noise_var)
         return llrs
 
-    # ------------------------------------------------------------------
     @torch.no_grad()
     def ber(
         self,
@@ -276,9 +226,7 @@ class LSLMMSEBaseline:
         return (decisions != true_bits.float()).float().mean().item()
 
 
-# ---------------------------------------------------------------------------
 # 3. Perfect CSI MMSE Baseline (Rayleigh fading upper bound)
-# ---------------------------------------------------------------------------
 
 class PerfectCSIMMSE:
     """
@@ -300,7 +248,6 @@ class PerfectCSIMMSE:
         self.M       = bits_per_symbol
         self._logmap = ExactLogMapAWGN(bits_per_symbol)
 
-    # ------------------------------------------------------------------
     @torch.no_grad()
     def compute_llrs(
         self,
@@ -331,7 +278,6 @@ class PerfectCSIMMSE:
         llrs = self._logmap.compute_llrs(equalized, eff_noise_var)
         return llrs
 
-    # ------------------------------------------------------------------
     @torch.no_grad()
     def ber(
         self,
